@@ -12,7 +12,7 @@ A pure-Nim driver for the monochrome **SH1106 OLED displays** (usually the 1.3" 
 - Text with 5x8 fonts, integer zoom (`size = 2, 3 …`), multi-line text with `\n`, and inverted text.
 - Bitmap images, from the library or **defined in your own program**.
 - **Your own fonts and characters**, for example a `°` sign or a custom icon, without touching the library.
-- **Partial update**: `show()` sends to the display only the parts that changed since the previous `show()`. A counter that changes in one line sends 1/8 of the data of a full screen.
+- **Partial update**: `show()` sends to the display only the parts that changed since the previous `show()`. A counter that changes in one line is updated in about 3.5 ms instead of 27.6 ms.
 - **4 rotations** (0°, 90°, 180°, 270°). Every drawing function follows the rotation. Plus a **hardware 180° flip** done by the chip.
 - Everything is **clipped**: shapes, text and images may go partly or fully outside the display without errors.
 - Text utilities: centered text, text sliding right, left or to the center, text crossing the screen.
@@ -553,7 +553,14 @@ while true:
   x = (x + 2) mod d.width
 ```
 
-- **Drawing in RAM is fast.** The slow part is `show()`: a full screen is about 1 KB over I2C, a little more than 20 ms at 400 kHz. The demo prints the measured values ("show() medio", and "parziale / completo" in the AGGIORNAMENTO test).
+- **Drawing in RAM is fast.** The slow part is `show()`. Measured on an RP2040 at 400 kHz:
+
+  | `show()` | Time | Max frames per second |
+  |---|---|---|
+  | full screen (8 pages) | about 27.6 ms | about 36 |
+  | one page (8 rows) | about 3.5 ms | about 290 |
+
+  A full screen is a little slower than on the SSD1306, because the SH1106 needs a separate address for every page. The demo prints the measured values ("show() medio", and "parziale / completo" in the AGGIORNAMENTO test).
 - `clear()` marks the whole screen as changed, so the classic loop above always sends 8 pages. If only a small part of the screen moves, **do not clear everything**: erase only the old object (draw it again with color 0, or a filled rectangle of color 0) and draw the new one. Then `show()` sends only the pages involved:
 
   ```nim
