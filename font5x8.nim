@@ -1,9 +1,55 @@
+#[ ======================= LEGENDA MODIFICHE (dic 2026) =======================
+  Simboli (sempre gli stessi):
+    # [+]  a fine riga ............ riga AGGIUNTA
+    # [~]  a inizio riga .......... versione VECCHIA (lasciata commentata)
+    # [~]  a fine riga ............ versione NUOVA
+    # [-]  a inizio riga .......... riga TOLTA (lasciata commentata)
+    # >>> MOD n  /  # <<< MOD n ... inizio / fine del blocco di modifica n
+
+  Elenco modifiche:
+    MOD 1  descrizione del formato dei caratteri (base per le istruzioni)
+    MOD 2  tipo FontData: i font sono gia' byte a compile-time (prima int, convertiti a ogni caricamento)
+    MOD 3  initChar: niente conversione; nome sconosciuto -> font "std" (prima: font tutto vuoto)
+    MOD 4  setChar: cambia un carattere di un font personale scrivendo il carattere, non l'indice
+]#
+
+# >>> MOD 1: COME E' FATTO UN CARATTERE (5 x 8 pixel)
+#   Ogni carattere = 5 byte = 5 COLONNE, da sinistra a destra.
+#   In ogni byte il bit 0 e' il pixel IN ALTO, il bit 7 quello IN BASSO.
+#   Esempio, la "A" del font std:  [0x7C, 0x12, 0x11, 0x12, 0x7C]
+#        colonna:  0    1    2    3    4
+#        bit 0     .    .    #    .    .       0x7C = 0111 1100
+#        bit 1     .    #    .    #    .       0x12 = 0001 0010
+#        bit 2     #    .    .    .    #       0x11 = 0001 0001
+#        bit 3     #    .    .    .    #
+#        bit 4     #    #    #    #    #
+#        bit 5     #    .    .    .    #
+#        bit 6     #    .    .    .    #
+#        bit 7     .    .    .    .    .   <- nel font std la riga 7 e' usata solo dalle
+#                                              "code" (g, p, q, y, virgola)
+#   La tabella contiene 96 caratteri: dal codice 32 (spazio) al 127 (quadratino).
+#   L'indice nella tabella e' (codice ASCII - 32): "A" = 65 -> riga 33.
+#   Ogni carattere sullo schermo occupa 6 colonne: 5 del disegno + 1 di spazio.
+# [~] #   Per aggiungere un font: copiare una tabella, cambiarle nome, modificare i
+# [~] #   caratteri voluti e aggiungere una riga "of" in initChar (in fondo al file).
+#   Font personale, SENZA toccare la libreria (MOD 4 e frameBuffer MOD 19):  # [~]
+#     var mioFont = initChar("std").byteChar        # parto dal font std  # [~]
+#     mioFont.setChar('A', [0x7E, 0x09, 0x09, 0x09, 0x7E])  # [~]
+#     d.text("ABBA", 0, 0, 1, font = mioFont)  # [~]
+# <<< MOD 1
+
 type
+    # >>> MOD 2: tipo comune per tutte le tabelle font
+    FontData* = array[0..95, array[0..4, byte]]  # [+] 96 caratteri x 5 colonne
+    # <<< MOD 2
     CharDisp* = object
       byteChar*: array[0..95, array[0..4, byte]]
       xSize*, ySize*: int
 const
-  std = ([
+  # >>> MOD 2 (continua): dichiarando il tipo, i numeri diventano byte gia' in compilazione
+  # [~] std = ([
+  std: FontData = ([  # [~]
+  # <<< MOD 2
               [0x00, 0x00, 0x00, 0x00, 0x00],#char 
               [0x00, 0x00, 0x5F, 0x00, 0x00],#char !
               [0x00, 0x07, 0x00, 0x07, 0x00],#char "
@@ -102,7 +148,10 @@ const
               [0x00, 0x7F, 0x41, 0x7F, 0x00] #char 
               ])
 
-  test = ([
+  # >>> MOD 2 (continua)
+  # [~] test = ([
+  test: FontData = ([  # [~]
+  # <<< MOD 2
               [0x00, 0x00, 0x00, 0x00, 0x00],#char 
               [0x00, 0x00, 0x5F, 0x00, 0x00],#char !
               [0x00, 0x07, 0x00, 0x07, 0x00],#char "
@@ -201,20 +250,40 @@ const
               [0x00, 0x7F, 0x41, 0x7F, 0x00] #char 
               ])
 
+# >>> MOD 4: cambia un carattere scrivendo direttamente il carattere ('A') invece di
+#            calcolare a mano l'indice (codice - 32). Caratteri fuori da 32..127: ignorati.
+proc setChar*(font: var FontData; c: char; columns: openArray[int]) =  # [+]
+  ## Replace the drawing of character *c*: 5 numbers, one per column (bit 0 = top pixel).  # [+]
+  let index = ord(c) - 32  # [+]
+  if index in 0..high(font):  # [+]
+    for col in 0 .. min(4, high(columns)):  # [+]
+      font[index][col] = byte(columns[col] and 0xFF)  # [+]
+# <<< MOD 4
+
 proc initChar*(charType="std"): CharDisp =
-  var ct: array[0..95, array[0..4, int]]
-  case charType
-  of "std":
-    ct = std
-  of "test":
-    ct = test
-  var tempArray: array[0..95, array[0..4, byte]]
-  for j in 0..<len(ct):
-    #echo j
-    for k in 0..<len(ct[j]):
-      #echo k
-      tempArray[j][k] = byte(ct[j][k])
-  result = CharDisp(byteChar:tempArray, xSize:5, ySize:8)
+  ## Returns the requested font ("std", "test"). Unknown names give the "std" font.  # [+]
+  # >>> MOD 3: le tabelle sono gia' FontData (byte): niente piu' copia+conversione di 480
+  #            valori. Prima un nome sconosciuto (es. "Std" o un errore di battitura)
+  #            restituiva un font tutto a zero = testo invisibile senza nessun avviso.
+  # [~] var ct: array[0..95, array[0..4, int]]
+  # [~] case charType
+  # [~] of "std":
+  # [~]   ct = std
+  # [~] of "test":
+  # [~]   ct = test
+  # [~] var tempArray: array[0..95, array[0..4, byte]]
+  # [~] for j in 0..<len(ct):
+  # [~]   #echo j
+  # [~]   for k in 0..<len(ct[j]):
+  # [~]     #echo k
+  # [~]     tempArray[j][k] = byte(ct[j][k])
+  # [~] result = CharDisp(byteChar:tempArray, xSize:5, ySize:8)
+  case charType  # [~]
+  of "test":  # [~]
+    result = CharDisp(byteChar: test, xSize: 5, ySize: 8)  # [~]
+  else:  # [~] "std" e qualunque nome sconosciuto
+    result = CharDisp(byteChar: std, xSize: 5, ySize: 8)  # [~]
+  # <<< MOD 3
     
 when isMainModule:
   echo "Elementi in fontTest: ", len(std)-1
